@@ -1,3 +1,5 @@
 *.png
 *.pdf
-/cg85/single_phase/__pycache__/odes.cpython-313.pyc
+__pycache__/
+*.pyc
+cg85/single_phase/__pycache__/odes.cpython-313.pyc
