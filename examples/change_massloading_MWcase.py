@@ -14,62 +14,52 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.colors import BoundaryNorm
 from matplotlib.cm import ScalarMappable
-from scipy.integrate import solve_ivp
+from scipy.optimize import brentq
 
 from cg85 import WindParameters, GravityParameters
 from cg85.single_phase.solver import solve_wind_outward_only
-from cg85.single_phase.sonic_point import compute_sonic_point, sonic_point_taylor_expansion
-from cg85.single_phase.odes import wind_odes, wind_odes_simple
+from cg85.single_phase.sonic_point import compute_sonic_point
 from cg85.physics.cooling import cooling_wiersma09
 from cg85 import pc, kpc, km_s, Msun, yr
 
 
-def solve_inward(params, r_min=1*pc, n_points=200, gravity=None,
-                 cooling_func=None, fb22_mode=True):
-    """Integrate subsonic branch inward from sonic point."""
+def cc85_subsonic(params, r_min=1*pc, n_points=200):
+    """Analytic CC85 subsonic solution inside the injection region.
+
+    Uses the exact implicit relation from the mass and Bernoulli integrals:
+        u * [(c^2 - u^2)/(c^2 - 1)]^(1/(gamma-1)) = r/r_star
+    where u = v/v_sonic and c^2 = (gamma+1)/(gamma-1).
+    """
+    gamma = params.gamma
     r_sonic, v_sonic, rho_sonic, P_sonic = compute_sonic_point(params)
 
-    eps = 1e-4
-    r_start = r_sonic * (1 - eps)
-    v_start, rho_start, P_start = sonic_point_taylor_expansion(
-        params, r_start, 'inward')
+    c2 = (gamma + 1) / (gamma - 1)  # = 4 for gamma=5/3
+    exp = 1.0 / (gamma - 1)         # = 3/2 for gamma=5/3
 
-    if gravity is not None or cooling_func is not None:
-        def ode_func(r, state):
-            return wind_odes(r, state, params, gravity, cooling_func,
-                             fb22_mode=fb22_mode)
-    else:
-        def ode_func(r, state):
-            return wind_odes_simple(r, state, params)
+    def implicit(u, xi):
+        """u * [(c2 - u^2)/(c2 - 1)]^exp - xi = 0"""
+        return u * ((c2 - u**2) / (c2 - 1))**exp - xi
 
-    def negative_values(r, state):
-        return min(state) - 1e-30
-    negative_values.terminal = True
+    r = np.geomspace(r_min, r_sonic, n_points)
+    u = np.empty_like(r)
+    for i, ri in enumerate(r):
+        xi = ri / r_sonic
+        u[i] = brentq(implicit, 1e-15, 1.0, args=(xi,))
 
-    r_eval = np.geomspace(r_start, r_min, n_points)
-
-    sol = solve_ivp(
-        ode_func, (r_start, r_min),
-        [v_start, rho_start, P_start],
-        method='RK45', t_eval=r_eval,
-        rtol=1e-6, atol=1e-10,
-        events=[negative_values],
-    )
-
-    # Prepend the sonic point itself
-    r = np.concatenate([[r_sonic], sol.t])
-    v = np.concatenate([[v_sonic], sol.y[0]])
-    rho = np.concatenate([[rho_sonic], sol.y[1]])
-    P = np.concatenate([[P_sonic], sol.y[2]])
-    cs = np.sqrt(params.gamma * P / rho)
+    v = u * v_sonic
+    # From mass continuity: rho*v = rho_sonic*v_sonic * (r/r_sonic)
+    rho = rho_sonic * (r / r_sonic) / u
+    # From Bernoulli: cs^2 = v_sonic^2 * (c2 - u^2) / (c2 - 1)
+    cs = v_sonic * np.sqrt((c2 - u**2) / (c2 - 1))
+    P = rho * cs**2 / gamma
 
     return r, v, rho, P, cs
 
 
 def run():
     eta_E = 1.0
-    eta_M_values = np.array([0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 50])
-    log_eta_M = np.log10(eta_M_values)
+    log_eta_M = np.array([-1/2, -1/4, -1/6, -1/8, 0, 1/8, 1/6, 1/4, 1/2])
+    eta_M_values = 10**log_eta_M
 
     # Colormap
     cmap = plt.cm.viridis
@@ -101,15 +91,20 @@ def run():
         )
         print(f'eta_M = 10^{log_eta:.2f}: v_sonic = {params.v_sonic_expected/km_s:.0f} km/s')
 
+        # Adiabatic inward (subsonic) branch — computed once, plotted on all panels
+        try:
+            r_in, v_in, _, _, cs_in = cc85_subsonic(params, r_min=1*pc, n_points=200)
+            for ax in axes:
+                ax.loglog(r_in/kpc, v_in/km_s, color=color, lw=1.5, rasterized=True)
+                ax.loglog(r_in/kpc, cs_in/km_s, color=color, lw=0.8, ls='--', rasterized=True)
+        except Exception as e:
+            print(f'  Inward failed: {e}')
+
         # --- Adiabatic ---
         try:
             sol = solve_wind_outward_only(params, r_max=100*kpc, n_points=500, method='RK45')
             axes[0].loglog(sol.r/kpc, sol.v/km_s, color=color, lw=1.5, rasterized=True)
             axes[0].loglog(sol.r/kpc, sol.cs/km_s, color=color, lw=0.8, ls='--', rasterized=True)
-            # Inward (subsonic) branch
-            r_in, v_in, _, _, cs_in = solve_inward(params, r_min=1*pc, n_points=200)
-            axes[0].loglog(r_in/kpc, v_in/km_s, color=color, lw=1.5, rasterized=True)
-            axes[0].loglog(r_in/kpc, cs_in/km_s, color=color, lw=0.8, ls='--', rasterized=True)
         except Exception as e:
             print(f'  Adiabatic failed: {e}')
 
@@ -120,10 +115,6 @@ def run():
                 cooling_func=cooling_wiersma09, method='Radau')
             axes[1].loglog(sol.r/kpc, sol.v/km_s, color=color, lw=1.5, rasterized=True)
             axes[1].loglog(sol.r/kpc, sol.cs/km_s, color=color, lw=0.8, ls='--', rasterized=True)
-            # Inward branch (adiabatic inside injection region, matching F&B22)
-            r_in, v_in, _, _, cs_in = solve_inward(params, r_min=1*pc, n_points=200)
-            axes[1].loglog(r_in/kpc, v_in/km_s, color=color, lw=1.5, rasterized=True)
-            axes[1].loglog(r_in/kpc, cs_in/km_s, color=color, lw=0.8, ls='--', rasterized=True)
         except Exception as e:
             print(f'  Cooling failed: {e}')
 
@@ -136,11 +127,6 @@ def run():
                 method='Radau')
             axes[2].loglog(sol.r/kpc, sol.v/km_s, color=color, lw=1.5, rasterized=True)
             axes[2].loglog(sol.r/kpc, sol.cs/km_s, color=color, lw=0.8, ls='--', rasterized=True)
-            # Inward branch
-            r_in, v_in, _, _, cs_in = solve_inward(params, r_min=1*pc, n_points=200,
-                                                    gravity=gravity)
-            axes[2].loglog(r_in/kpc, v_in/km_s, color=color, lw=1.5, rasterized=True)
-            axes[2].loglog(r_in/kpc, cs_in/km_s, color=color, lw=0.8, ls='--', rasterized=True)
         except Exception as e:
             print(f'  Cooling+gravity failed: {e}')
 
