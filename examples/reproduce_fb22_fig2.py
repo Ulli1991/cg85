@@ -5,6 +5,7 @@ Three panels: Adiabatic, Cooling, Cooling + Gravity.
 Parameters: SFR=20 Msun/yr, Z=2*Z_solar, v_circ=150 km/s, r_star=300 pc.
 """
 
+import os
 import sys
 sys.path.insert(0, '..')
 
@@ -104,8 +105,9 @@ def run_fb22_fig2():
     cbar.ax.tick_params(direction='in')
 
     fig.suptitle(r'SFR=20, Z=Z$_\odot$, $\eta_E=1$', fontsize=13, y=0.98)
-    plt.savefig('fb22_fig2.png', dpi=150, bbox_inches='tight')
-    print('\nSaved: fb22_fig2.png')
+    os.makedirs('../plots', exist_ok=True)
+    plt.savefig('../plots/fb22_fig2.png', dpi=150, bbox_inches='tight')
+    print('\nSaved: ../plots/fb22_fig2.png')
     plt.show()
 
 

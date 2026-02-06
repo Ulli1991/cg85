@@ -6,6 +6,7 @@ Includes subsonic solution inside r_star with shaded injection region.
 Parameters: SFR=20 Msun/yr, Z=Z_solar, v_circ=220 km/s, r_star=300 pc.
 """
 
+import os
 import sys
 sys.path.insert(0, '..')
 
@@ -177,8 +178,9 @@ def run():
 
     fig.suptitle(r'SFR=20, Z=Z$_\odot$, $\eta_E=1$, $v_c=220$ km/s, $r_\star=300$ pc',
                  fontsize=13, y=0.98)
-    plt.savefig('cg85_etaE1_Z01_vc220_MW.pdf', dpi=150, bbox_inches='tight')
-    print('\nSaved: cg85_etaE1_Z01_vc220_MW.pdf')
+    os.makedirs('../plots', exist_ok=True)
+    plt.savefig('../plots/cg85_etaE1_Z01_vc220_MW.pdf', dpi=150, bbox_inches='tight')
+    print('\nSaved: ../plots/cg85_etaE1_Z01_vc220_MW.pdf')
     plt.show()
 
 

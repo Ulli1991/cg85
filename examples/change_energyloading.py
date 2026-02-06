@@ -5,6 +5,7 @@ Three panels: Adiabatic, Cooling, Cooling + Gravity.
 Parameters: SFR=0.002 Msun/yr, Z=0.1*Z_solar, v_circ=40 km/s, r_star=1 kpc.
 """
 
+import os
 import sys
 sys.path.insert(0, '..')
 
@@ -105,8 +106,9 @@ def run():
 
     fig.suptitle(r'SFR=0.002, Z=0.1 Z$_\odot$, $\eta_M=2$, $v_c=40$ km/s, $r_\star=1$ kpc',
                  fontsize=13, y=0.98)
-    plt.savefig('cg85_etaM5_vary_etaE.pdf', dpi=150, bbox_inches='tight')
-    print('\nSaved: cg85_etaM5_vary_etaE.pdf')
+    os.makedirs('../plots', exist_ok=True)
+    plt.savefig('../plots/cg85_etaM5_vary_etaE.pdf', dpi=150, bbox_inches='tight')
+    print('\nSaved: ../plots/cg85_etaM5_vary_etaE.pdf')
     plt.show()
 
 
