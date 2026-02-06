@@ -67,7 +67,14 @@ def wind_odes(
     # Current temperature
     T = P * mu * mp / (rho * kb)
 
-    # Sound speed and Mach number (always adiabatic - F&B22 stops at T_floor via event)
+    # Enforce temperature floor: switch to isothermal at T_floor
+    floored = False
+    if T_floor is not None and T < T_floor:
+        T = T_floor
+        P = rho * kb * T_floor / (mu * mp)
+        floored = True
+
+    # Sound speed and Mach number
     cs_sq = gamma * P / rho
     Mach_sq = v**2 / cs_sq
 
@@ -91,8 +98,10 @@ def wind_odes(
     else:
         v_c_sq = 0.0
 
-    # Cooling term (only outside injection region by radius)
-    if cooling_func is not None:
+    # Cooling term (only outside injection region by radius, disabled at T_floor)
+    if floored:
+        L = 0.0
+    elif cooling_func is not None:
         if not in_inject_by_radius:
             L = cooling_func(rho, T, params.metallicity)
         else:
@@ -166,6 +175,11 @@ def wind_odes(
         # Note: cooling term uses cs^2 = gamma*P/rho, different from velocity equation
         cooling_P_term = (gamma - 1) * L * r / (rho * v * cs_sq)
         dP_dr = (gamma * P / r) * factor * (-2.0 + v_c_sq / v**2 - cooling_P_term)
+
+    # At temperature floor, pressure tracks density isothermally
+    if floored:
+        cs_iso_sq = kb * T_floor / (mu * mp)
+        dP_dr = cs_iso_sq * drho_dr
 
     return np.array([dv_dr, drho_dr, dP_dr])
 
